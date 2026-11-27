@@ -1,2 +1,2 @@
-# Sal-o-5-estrelas
+# Salao-5-estrelas
 App agendamentos 
