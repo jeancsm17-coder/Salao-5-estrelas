@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Salão 5 Estrelas - Agendamento Online</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     body { font-family: 'Plus Jakarta Sans', sans-serif; }
@@ -43,14 +44,14 @@
         <!-- 2. Escolha a Data -->
         <div class="mb-5">
           <label for="bookingDate" class="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-2">2. Escolha a Data</label>
-          <input type="date" id="bookingDate" onchange="renderSlots()" class="w-full p-3 rounded-xl border border-stone-300 bg-stone-50 text-stone-900 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500">
+          <input type="date" id="bookingDate" onchange="onDateChange()" class="w-full p-3 rounded-xl border border-stone-300 bg-stone-50 text-stone-900 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500">
         </div>
 
         <!-- 3. Escolha o Horário -->
         <div class="mb-5">
           <div class="flex items-center justify-between mb-2">
             <label class="block text-xs font-bold uppercase tracking-wider text-stone-500">3. Horários Disponíveis</label>
-            <span id="syncStatus" class="text-xs text-stone-400">Sincronizando...</span>
+            <span id="syncStatus" class="text-xs text-emerald-600 font-medium">Conectado</span>
           </div>
           <div id="slotsGrid" class="grid grid-cols-3 gap-2"></div>
         </div>
@@ -63,7 +64,7 @@
         </div>
 
         <!-- Botão Confirmar -->
-        <button id="btnConfirmBooking" onclick="confirmBooking()" class="mt-6 w-full bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold py-3.5 px-4 rounded-xl shadow-md transition flex items-center justify-center gap-2">
+        <button id="btnConfirmBooking" onclick="confirmBooking()" class="mt-6 w-full bg-amber-500 hover:bg-amber-600 disabled:bg-stone-300 disabled:text-stone-500 text-stone-950 font-bold py-3.5 px-4 rounded-xl shadow-md transition flex items-center justify-center gap-2">
           <span>Confirmar Agendamento</span>
         </button>
       </div>
@@ -102,7 +103,7 @@
           </div>
         </div>
         <button onclick="saveScheduleConfig()" class="w-full bg-stone-900 text-white text-xs font-bold py-2.5 rounded-lg hover:bg-stone-800 transition">
-          Aplicar Grade
+          Salvar Grade para Todas Clientes
         </button>
       </div>
 
@@ -110,10 +111,10 @@
       <div class="bg-white p-5 rounded-2xl shadow-sm border border-stone-200 space-y-4">
         <div class="flex items-center justify-between">
           <h3 class="font-bold text-stone-900 text-sm">Abrir ou Fechar Horários</h3>
-          <button onclick="loadData()" class="text-xs text-amber-600 font-semibold hover:underline">Atualizar</button>
+          <button onclick="loadAllData()" class="text-xs text-amber-600 font-semibold hover:underline">Atualizar</button>
         </div>
-        <input type="date" id="adminDate" onchange="renderAdminSlots()" class="w-full p-2.5 rounded-xl border border-stone-300 bg-stone-50 text-sm font-medium">
-        <p class="text-xs text-stone-500">Toque em um horário para <strong>fechar</strong> ou <strong>reabrir</strong> na hora:</p>
+        <input type="date" id="adminDate" onchange="loadAllData()" class="w-full p-2.5 rounded-xl border border-stone-300 bg-stone-50 text-sm font-medium">
+        <p class="text-xs text-stone-500">Toque em um horário livre para <strong>fechar</strong> ou em um fechado para <strong>reabrir</strong>:</p>
         <div id="adminSlotsGrid" class="grid grid-cols-3 gap-2"></div>
       </div>
 
@@ -140,13 +141,17 @@
   </div>
 
   <!-- Toast de Notificação -->
-  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 bg-stone-900 text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg z-50"></div>
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 bg-stone-900 text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg z-50 text-center max-w-sm"></div>
 
   <script>
-    const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwqQxvxzuEo-X28Tg_aCYPDhMGdxBO-wRiRDYgCl54D98iVSzyaWd1kQS_enQR0tDs4/exec";
+    // Conexão configurada com o Supabase do Salão 5 Estrelas
+    const SUPABASE_URL = "https://sujhvzjexgqottfkpbxb.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_uXbs2dvCTNe3kVa-hMOcXg_q2JUChqT";
+
     const SALON_WHATSAPP = "5531997796955";
     const ADMIN_PASSWORD = "Beca1713";
 
+    // Serviços e preços (edite apenas o texto entre aspas se quiser alterar)
     const SERVICES = [
       { id: "corte", name: "Corte", price: "R$ 50,00" },
       { id: "corte_escova", name: "Corte + escova", price: "R$ 70,00" },
@@ -154,35 +159,38 @@
       { id: "progressiva", name: "Progressiva", price: "A partir de R$ 130,00" }
     ];
 
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
     let selectedService = SERVICES[0];
     let selectedSlot = null;
-    let agendamentos = [];
-    let bloqueios = [];
-    let scheduleConfig = JSON.parse(localStorage.getItem("salao5estrelas_cfg")) || {
-      start: "08:00",
-      end: "19:00",
-      interval: 60
-    };
+    let agendaRecords = [];
+    let isLoading = true;
+    let isSubmitting = false;
+    let scheduleConfig = { start: "08:00", end: "19:00", interval: 60 };
 
-    function init() {
-      const today = new Date().toISOString().split("T")[0];
+    function getTodayLocal() {
+      const now = new Date();
+      const offset = now.getTimezoneOffset() * 60000;
+      return new Date(now - offset).toISOString().split("T")[0];
+    }
+
+    async function init() {
+      const today = getTodayLocal();
       document.getElementById("bookingDate").value = today;
       document.getElementById("bookingDate").min = today;
       document.getElementById("adminDate").value = today;
 
-      document.getElementById("cfgStart").value = scheduleConfig.start;
-      document.getElementById("cfgEnd").value = scheduleConfig.end;
-      document.getElementById("cfgInterval").value = String(scheduleConfig.interval);
-
       renderServices();
-      loadData();
+      renderLoadingSlots();
+      await loadAllData();
+      subscribeRealtime();
     }
 
     function showToast(msg) {
       const toast = document.getElementById("toast");
       toast.textContent = msg;
       toast.classList.remove("hidden");
-      setTimeout(() => toast.classList.add("hidden"), 3200);
+      setTimeout(() => toast.classList.add("hidden"), 3500);
     }
 
     function renderServices() {
@@ -202,7 +210,7 @@
     }
 
     function selectService(id) {
-      selectedService = SERVICES.find(s => s.id === id);
+      selectedService = SERVICES.find(s => s.id === id) || SERVICES[0];
       renderServices();
     }
 
@@ -224,50 +232,101 @@
       return slots;
     }
 
-    async function loadData() {
+    function renderLoadingSlots() {
+      const grid = document.getElementById("slotsGrid");
+      grid.innerHTML = `<div class="col-span-3 text-center py-4 text-xs text-stone-400">Verificando horários disponíveis...</div>`;
+    }
+
+    async function onDateChange() {
+      selectedSlot = null;
+      renderLoadingSlots();
+      await loadAllData();
+    }
+
+    async function loadAllData() {
+      isLoading = true;
       const statusEl = document.getElementById("syncStatus");
-      if (statusEl) statusEl.textContent = "Atualizando...";
+      if (statusEl) statusEl.textContent = "Sincronizando...";
+
       try {
-        const res = await fetch(`${APPS_SCRIPT_URL}?action=get`);
-        const data = await res.json();
-        if (data.status === "ok") {
-          agendamentos = (data.agendamentos || []).filter(a => a.Status !== "Cancelado");
-          bloqueios = data.bloqueios || [];
+        const { data: cfg } = await db.from("configuracoes").select("*").eq("id", 1).single();
+        if (cfg) {
+          scheduleConfig = {
+            start: cfg.hora_inicio,
+            end: cfg.hora_fim,
+            interval: Number(cfg.intervalo) || 60
+          };
+          document.getElementById("cfgStart").value = scheduleConfig.start;
+          document.getElementById("cfgEnd").value = scheduleConfig.end;
+          document.getElementById("cfgInterval").value = String(scheduleConfig.interval);
         }
+
+        const clientDate = document.getElementById("bookingDate").value;
+        const adminDate = document.getElementById("adminDate").value;
+        const datesToFetch = Array.from(new Set([clientDate, adminDate].filter(Boolean)));
+
+        const { data: rows, error } = await db
+          .from("agenda")
+          .select("*")
+          .in("data", datesToFetch);
+
+        if (error) throw error;
+        agendaRecords = rows || [];
         if (statusEl) statusEl.textContent = "Atualizado";
       } catch (err) {
-        if (statusEl) statusEl.textContent = "Modo offline";
+        if (statusEl) statusEl.textContent = "Erro de conexão";
+        showToast("Erro ao carregar agenda. Verifique sua internet.");
+      } finally {
+        isLoading = false;
+        renderSlots();
+        renderAdminSlots();
       }
-      renderSlots();
-      renderAdminSlots();
     }
 
-    function isSlotBooked(date, time) {
-      return agendamentos.some(a => a.Data === date && a.Horario === time);
+    function subscribeRealtime() {
+      db.channel("agenda-realtime")
+        .on("postgres_changes", { event: "*", schema: "public", table: "agenda" }, () => {
+          loadAllData();
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "configuracoes" }, () => {
+          loadAllData();
+        })
+        .subscribe();
     }
 
-    function isSlotBlocked(date, time) {
-      return bloqueios.some(b => b.Data === date && b.Horario === time);
+    function getRecord(date, time) {
+      return agendaRecords.find(r => r.data === date && r.horario === time) || null;
     }
 
     function renderSlots() {
       const date = document.getElementById("bookingDate").value;
       const grid = document.getElementById("slotsGrid");
       const slots = generateTimeSlots();
-      selectedSlot = null;
+
+      if (selectedSlot && getRecord(date, selectedSlot)) {
+        selectedSlot = null;
+      }
 
       grid.innerHTML = slots.map(time => {
-        const busy = isSlotBooked(date, time) || isSlotBlocked(date, time);
-        if (busy) {
+        const record = getRecord(date, time);
+        if (record) {
+          const label = record.tipo === "bloqueio" ? `${time} • Fechado` : `${time} • Ocupado`;
           return `
-            <button disabled class="py-2.5 px-2 rounded-xl border border-stone-200 bg-stone-100 text-stone-400 text-xs font-medium line-through cursor-not-allowed">
-              ${time}
+            <button type="button" disabled aria-disabled="true"
+              class="py-2.5 px-1.5 rounded-xl border border-stone-200 bg-stone-100 text-stone-400 text-[11px] font-semibold line-through cursor-not-allowed select-none pointer-events-none">
+              ${label}
             </button>
           `;
         }
+
+        const isSelected = selectedSlot === time;
         return `
           <button type="button" data-slot="${time}" onclick="selectSlot('${time}')"
-            class="slot-btn py-2.5 px-2 rounded-xl border border-stone-300 bg-white hover:border-amber-500 text-stone-800 text-xs font-bold transition">
+            class="slot-btn py-2.5 px-2 rounded-xl border text-xs font-bold transition ${
+              isSelected
+                ? "border-amber-500 bg-amber-500 text-stone-950"
+                : "border-stone-300 bg-white hover:border-amber-500 text-stone-800"
+            }">
             ${time}
           </button>
         `;
@@ -275,54 +334,67 @@
     }
 
     function selectSlot(time) {
+      const date = document.getElementById("bookingDate").value;
+      if (isLoading || getRecord(date, time)) {
+        showToast("Este horário não está disponível.");
+        renderSlots();
+        return;
+      }
       selectedSlot = time;
-      document.querySelectorAll(".slot-btn").forEach(btn => {
-        if (btn.dataset.slot === time) {
-          btn.classList.remove("border-stone-300", "bg-white", "text-stone-800");
-          btn.classList.add("border-amber-500", "bg-amber-500", "text-stone-950");
-        } else {
-          btn.classList.add("border-stone-300", "bg-white", "text-stone-800");
-          btn.classList.remove("border-amber-500", "bg-amber-500", "text-stone-950");
-        }
-      });
+      renderSlots();
     }
 
     async function confirmBooking() {
+      if (isSubmitting || isLoading) return;
+
       const date = document.getElementById("bookingDate").value;
+      const chosenTime = selectedSlot;
       const name = document.getElementById("clientName").value.trim();
       const phone = document.getElementById("clientPhone").value.trim();
 
       if (!date) return showToast("Escolha uma data.");
-      if (!selectedSlot) return showToast("Selecione um horário disponível.");
+      if (!chosenTime) return showToast("Selecione um horário disponível.");
       if (!name) return showToast("Digite seu nome.");
       if (!phone) return showToast("Digite seu WhatsApp.");
 
+      isSubmitting = true;
       const btn = document.getElementById("btnConfirmBooking");
       btn.disabled = true;
-      btn.textContent = "Salvando agendamento...";
+      btn.textContent = "Confirmando horário...";
 
       try {
-        const params = new URLSearchParams({
-          action: "add",
+        const { error } = await db.from("agenda").insert([{
           data: date,
-          horario: selectedSlot,
+          horario: chosenTime,
+          tipo: "agendamento",
           cliente: name,
           telefone: phone,
           servico: selectedService.name,
           valor: selectedService.price
-        });
-        await fetch(`${APPS_SCRIPT_URL}?${params.toString()}`);
+        }]);
+
+        if (error) {
+          await loadAllData();
+          selectedSlot = null;
+          showToast("Esse horário acabou de ser ocupado ou fechado. Escolha outro.");
+          return;
+        }
 
         const [y, m, d] = date.split("-");
         const dateBr = `${d}/${m}/${y}`;
-        const msg = `Olá! Acabei de agendar no *Salão 5 Estrelas*:%0A%0A*Cliente:* ${encodeURIComponent(name)}%0A*Serviço:* ${encodeURIComponent(selectedService.name)} (${encodeURIComponent(selectedService.price)})%0A*Data:* ${dateBr}%0A*Horário:* ${selectedSlot}`;
+        const msg = `Olá! Acabei de agendar no *Salão 5 Estrelas*:%0A%0A*Cliente:* ${encodeURIComponent(name)}%0A*Serviço:* ${encodeURIComponent(selectedService.name)} (${encodeURIComponent(selectedService.price)})%0A*Data:* ${dateBr}%0A*Horário:* ${chosenTime}`;
 
+        document.getElementById("clientName").value = "";
+        document.getElementById("clientPhone").value = "";
+        selectedSlot = null;
+
+        await loadAllData();
         showToast("Agendamento confirmado! Abrindo WhatsApp...");
-        await loadData();
         window.open(`https://wa.me/${SALON_WHATSAPP}?text=${msg}`, "_blank");
       } catch (err) {
         showToast("Erro ao salvar. Tente novamente.");
       } finally {
+        isSubmitting = false;
         btn.disabled = false;
         btn.textContent = "Confirmar Agendamento";
       }
@@ -349,7 +421,7 @@
         document.getElementById("clientView").classList.add("hidden");
         document.getElementById("adminView").classList.remove("hidden");
         document.getElementById("btnToggleAdmin").textContent = "Ver Site Cliente";
-        renderAdminSlots();
+        loadAllData();
       } else {
         showToast("Senha incorreta.");
       }
@@ -359,18 +431,25 @@
       document.getElementById("adminView").classList.add("hidden");
       document.getElementById("clientView").classList.remove("hidden");
       document.getElementById("btnToggleAdmin").textContent = "Área Profissional";
-      renderSlots();
+      loadAllData();
     }
 
-    function saveScheduleConfig() {
-      scheduleConfig = {
-        start: document.getElementById("cfgStart").value || "08:00",
-        end: document.getElementById("cfgEnd").value || "19:00",
-        interval: Number(document.getElementById("cfgInterval").value) || 60
-      };
-      localStorage.setItem("salao5estrelas_cfg", JSON.stringify(scheduleConfig));
-      showToast("Grade atualizada!");
-      renderAdminSlots();
+    async function saveScheduleConfig() {
+      const start = document.getElementById("cfgStart").value || "08:00";
+      const end = document.getElementById("cfgEnd").value || "19:00";
+      const interval = Number(document.getElementById("cfgInterval").value) || 60;
+
+      const { error } = await db
+        .from("configuracoes")
+        .upsert({ id: 1, hora_inicio: start, hora_fim: end, intervalo: interval });
+
+      if (error) {
+        showToast("Erro ao salvar grade.");
+        return;
+      }
+
+      showToast("Grade atualizada para todas as clientes!");
+      await loadAllData();
     }
 
     function renderAdminSlots() {
@@ -380,56 +459,66 @@
       const slots = generateTimeSlots();
 
       grid.innerHTML = slots.map(time => {
-        const booked = isSlotBooked(date, time);
-        const blocked = isSlotBlocked(date, time);
-        if (booked) {
+        const record = getRecord(date, time);
+        if (record && record.tipo === "agendamento") {
           return `<div class="py-2 px-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold text-center">${time} (Agend.)</div>`;
         }
-        if (blocked) {
-          return `<button onclick="toggleBlockSlot('${date}', '${time}')" class="py-2 px-2 rounded-xl bg-red-100 border border-red-300 text-red-700 text-xs font-bold">✕ ${time}</button>`;
+        if (record && record.tipo === "bloqueio") {
+          return `<button type="button" onclick="toggleBlockSlot('${date}', '${time}')" class="py-2 px-2 rounded-xl bg-red-100 border border-red-300 text-red-700 text-xs font-bold">✕ ${time}</button>`;
         }
-        return `<button onclick="toggleBlockSlot('${date}', '${time}')" class="py-2 px-2 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-bold">✓ ${time}</button>`;
+        return `<button type="button" onclick="toggleBlockSlot('${date}', '${time}')" class="py-2 px-2 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-bold">✓ ${time}</button>`;
       }).join("");
 
-      const dayBookings = agendamentos.filter(a => a.Data === date);
+      const dayBookings = agendaRecords
+        .filter(r => r.data === date && r.tipo === "agendamento")
+        .sort((a, b) => a.horario.localeCompare(b.horario));
+
       if (dayBookings.length === 0) {
         list.innerHTML = `<p class="text-xs text-stone-400">Nenhum agendamento para esta data.</p>`;
       } else {
         list.innerHTML = dayBookings.map(b => `
           <div class="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center justify-between">
             <div>
-              <p class="font-bold text-stone-900">${b.Horario} - ${b.Cliente}</p>
-              <p class="text-xs text-stone-600">${b.Servico} (${b.Valor}) • ${b.Telefone}</p>
+              <p class="font-bold text-stone-900">${b.horario} - ${b.cliente}</p>
+              <p class="text-xs text-stone-600">${b.servico} (${b.valor}) • ${b.telefone}</p>
             </div>
-            <button onclick="cancelBooking('${b.ID}')" class="text-xs text-red-600 font-bold hover:underline">Cancelar</button>
+            <button type="button" onclick="cancelBooking(${b.id})" class="text-xs text-red-600 font-bold hover:underline">Cancelar</button>
           </div>
         `).join("");
       }
     }
 
     async function toggleBlockSlot(date, time) {
-      showToast(`Alterando ${time}...`);
-      try {
-        const params = new URLSearchParams({ action: "toggleBlock", data: date, horario: time });
-        await fetch(`${APPS_SCRIPT_URL}?${params.toString()}`);
-        await loadData();
-        showToast(`Horário ${time} atualizado!`);
-      } catch (e) {
-        showToast("Erro ao atualizar horário.");
+      const record = getRecord(date, time);
+
+      if (record && record.tipo === "agendamento") {
+        showToast("Esse horário já tem cliente agendada.");
+        return;
       }
+
+      if (record && record.tipo === "bloqueio") {
+        const { error } = await db.from("agenda").delete().eq("id", record.id);
+        if (error) return showToast("Erro ao reabrir horário.");
+        showToast(`Horário ${time} reaberto!`);
+      } else {
+        const { error } = await db.from("agenda").insert([{
+          data: date,
+          horario: time,
+          tipo: "bloqueio"
+        }]);
+        if (error) return showToast("Esse horário acabou de ser ocupado.");
+        showToast(`Horário ${time} fechado!`);
+      }
+
+      await loadAllData();
     }
 
     async function cancelBooking(id) {
-      if (!confirm("Deseja cancelar este agendamento?")) return;
-      showToast("Cancelando...");
-      try {
-        const params = new URLSearchParams({ action: "cancel", id });
-        await fetch(`${APPS_SCRIPT_URL}?${params.toString()}`);
-        await loadData();
-        showToast("Agendamento cancelado.");
-      } catch (e) {
-        showToast("Erro ao cancelar.");
-      }
+      if (!confirm("Deseja cancelar este agendamento e liberar o horário?")) return;
+      const { error } = await db.from("agenda").delete().eq("id", id);
+      if (error) return showToast("Erro ao cancelar.");
+      showToast("Agendamento cancelado e horário liberado.");
+      await loadAllData();
     }
 
     init();
