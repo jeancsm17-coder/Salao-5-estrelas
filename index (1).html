@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Salão 5 Estrelas - Agendamento Online</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; }
+  </style>
+</head>
+<body class="bg-stone-50 text-stone-800 min-h-screen flex flex-col">
+
+  <!-- Cabeçalho -->
+  <header class="bg-stone-900 text-white shadow-md sticky top-0 z-20">
+    <div class="max-w-lg mx-auto px-4 py-4 flex items-center justify-between">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight text-amber-400">★ Salão 5 Estrelas</h1>
+        <p class="text-xs text-stone-300">Beleza & Cuidado Profissional</p>
+      </div>
+      <button id="btnToggleAdmin" onclick="toggleAdminModal()" class="text-xs bg-stone-800 hover:bg-stone-700 text-stone-200 px-3 py-2 rounded-lg border border-stone-700 transition">
+        Área Profissional
+      </button>
+    </div>
+  </header>
+
+  <!-- Conteúdo Principal -->
+  <main class="max-w-lg mx-auto w-full px-4 py-6 flex-1">
+
+    <!-- VISÃO DO CLIENTE -->
+    <section id="clientView" class="space-y-6">
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-stone-200">
+        <h2 class="text-lg font-bold text-stone-900 mb-1">Agende seu horário</h2>
+        <p class="text-sm text-stone-500 mb-4">Escolha o serviço, o dia e o melhor horário para você.</p>
+
+        <!-- 1. Escolha o Serviço -->
+        <div class="mb-5">
+          <label class="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-2">1. Selecione o Serviço</label>
+          <div id="servicesList" class="grid grid-cols-1 gap-2.5"></div>
+        </div>
+
+        <!-- 2. Escolha a Data -->
+        <div class="mb-5">
+          <label for="bookingDate" class="block text-xs font-bold uppercase tracking-wider text-stone-500 mb-2">2. Escolha a Data</label>
+          <input type="date" id="bookingDate" onchange="onDateChange()" class="w-full p-3 rounded-xl border border-stone-300 bg-stone-50 text-stone-900 font-medium focus:outline-none focus:ring-2 focus:ring-amber-500">
+        </div>
+
+        <!-- 3. Escolha o Horário -->
+        <div class="mb-5">
+          <div class="flex items-center justify-between mb-2">
+            <label class="block text-xs font-bold uppercase tracking-wider text-stone-500">3. Horários Disponíveis</label>
+            <span id="syncStatus" class="text-xs text-emerald-600 font-medium">Conectado</span>
+          </div>
+          <div id="slotsGrid" class="grid grid-cols-3 gap-2"></div>
+        </div>
+
+        <!-- 4. Seus Dados -->
+        <div class="space-y-3 pt-2 border-t border-stone-100">
+          <label class="block text-xs font-bold uppercase tracking-wider text-stone-500">4. Seus Dados</label>
+          <input type="text" id="clientName" placeholder="Seu nome completo" class="w-full p-3 rounded-xl border border-stone-300 bg-stone-50 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+          <input type="tel" id="clientPhone" placeholder="Seu WhatsApp (com DDD)" class="w-full p-3 rounded-xl border border-stone-300 bg-stone-50 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+        </div>
+
+        <!-- Botão Confirmar -->
+        <button id="btnConfirmBooking" onclick="confirmBooking()" class="mt-6 w-full bg-amber-500 hover:bg-amber-600 disabled:bg-stone-300 disabled:text-stone-500 text-stone-950 font-bold py-3.5 px-4 rounded-xl shadow-md transition flex items-center justify-center gap-2">
+          <span>Confirmar Agendamento</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- VISÃO DA PROFISSIONAL -->
+    <section id="adminView" class="hidden space-y-6">
+      <div class="bg-stone-900 text-white p-5 rounded-2xl shadow-md flex items-center justify-between">
+        <div>
+          <span class="text-xs uppercase tracking-wider text-amber-400 font-bold">Painel da Cabeleireira</span>
+          <h2 class="text-lg font-bold">Gerenciar Agenda</h2>
+        </div>
+        <button onclick="logoutAdmin()" class="text-xs bg-stone-800 hover:bg-stone-700 px-3 py-2 rounded-lg text-stone-300">Sair</button>
+      </div>
+
+      <!-- Configuração de Horários e Intervalos -->
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-stone-200 space-y-4">
+        <h3 class="font-bold text-stone-900 text-sm">Configurar Grade de Horários</h3>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-xs text-stone-500 mb-1">Início</label>
+            <input type="time" id="cfgStart" value="08:00" class="w-full p-2 border border-stone-300 rounded-lg text-sm">
+          </div>
+          <div>
+            <label class="block text-xs text-stone-500 mb-1">Fim</label>
+            <input type="time" id="cfgEnd" value="19:00" class="w-full p-2 border border-stone-300 rounded-lg text-sm">
+          </div>
+          <div>
+            <label class="block text-xs text-stone-500 mb-1">Intervalo</label>
+            <select id="cfgInterval" class="w-full p-2 border border-stone-300 rounded-lg text-sm">
+              <option value="60" selected>1 em 1h</option>
+              <option value="30">30 min</option>
+              <option value="90">1h30</option>
+              <option value="120">2 em 2h</option>
+            </select>
+          </div>
+        </div>
+        <button onclick="saveScheduleConfig()" class="w-full bg-stone-900 text-white text-xs font-bold py-2.5 rounded-lg hover:bg-stone-800 transition">
+          Salvar Grade para Todas Clientes
+        </button>
+      </div>
+
+      <!-- Abrir / Fechar Horários Manualmente -->
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-stone-200 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-stone-900 text-sm">Abrir ou Fechar Horários</h3>
+          <button onclick="loadAllData()" class="text-xs text-amber-600 font-semibold hover:underline">Atualizar</button>
+        </div>
+        <input type="date" id="adminDate" onchange="loadAllData()" class="w-full p-2.5 rounded-xl border border-stone-300 bg-stone-50 text-sm font-medium">
+        <p class="text-xs text-stone-500">Toque em um horário livre para <strong>fechar</strong> ou em um fechado para <strong>reabrir</strong>:</p>
+        <div id="adminSlotsGrid" class="grid grid-cols-3 gap-2"></div>
+      </div>
+
+      <!-- Lista de Agendamentos do Dia -->
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-stone-200 space-y-3">
+        <h3 class="font-bold text-stone-900 text-sm">Clientes Agendadas no Dia</h3>
+        <div id="adminBookingsList" class="space-y-2.5 text-sm"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Modal de Senha Admin -->
+  <div id="passwordModal" class="hidden fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-xs w-full p-6 shadow-xl space-y-4">
+      <h3 class="text-lg font-bold text-stone-900">Acesso Restrito</h3>
+      <p class="text-xs text-stone-500">Digite a senha da cabeleireira para gerenciar horários.</p>
+      <input type="password" id="adminPasswordInput" placeholder="Senha" class="w-full p-3 rounded-xl border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+      <div class="flex gap-2">
+        <button onclick="closePasswordModal()" class="flex-1 py-2.5 rounded-xl border border-stone-300 text-xs font-bold text-stone-600">Cancelar</button>
+        <button onclick="checkAdminPassword()" class="flex-1 py-2.5 rounded-xl bg-stone-900 text-white text-xs font-bold">Entrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de Notificação -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 bg-stone-900 text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg z-50 text-center max-w-sm"></div>
+
+  <script>
+    // Conexão configurada com o Supabase do Salão 5 Estrelas
+    const SUPABASE_URL = "https://sujhvzjexgqottfkpbxb.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_uXbs2dvCTNe3kVa-hMOcXg_q2JUChqT";
+
+    const SALON_WHATSAPP = "5531997796955";
+    const ADMIN_PASSWORD = "Beca1713";
+
+    // Serviços e preços (edite apenas o texto entre aspas se quiser alterar)
+    const SERVICES = [
+      { id: "corte", name: "Corte", price: "R$ 50,00" },
+      { id: "corte_escova", name: "Corte + escova", price: "R$ 70,00" },
+      { id: "retoque", name: "Retoque de progressiva", price: "R$ 90,00" },
+      { id: "progressiva", name: "Progressiva", price: "A partir de R$ 130,00" }
+    ];
+
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let selectedService = SERVICES[0];
+    let selectedSlot = null;
+    let agendaRecords = [];
+    let isLoading = true;
+    let isSubmitting = false;
+    let scheduleConfig = { start: "08:00", end: "19:00", interval: 60 };
+
+    function getTodayLocal() {
+      const now = new Date();
+      const offset = now.getTimezoneOffset() * 60000;
+      return new Date(now - offset).toISOString().split("T")[0];
+    }
+
+    async function init() {
+      const today = getTodayLocal();
+      document.getElementById("bookingDate").value = today;
+      document.getElementById("bookingDate").min = today;
+      document.getElementById("adminDate").value = today;
+
+      renderServices();
+      renderLoadingSlots();
+      await loadAllData();
+      subscribeRealtime();
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById("toast");
+      toast.textContent = msg;
+      toast.classList.remove("hidden");
+      setTimeout(() => toast.classList.add("hidden"), 3500);
+    }
+
+    function renderServices() {
+      const container = document.getElementById("servicesList");
+      container.innerHTML = SERVICES.map(srv => {
+        const active = selectedService.id === srv.id;
+        return `
+          <button type="button" onclick="selectService('${srv.id}')"
+            class="w-full text-left p-3.5 rounded-xl border transition flex items-center justify-between ${
+              active ? "border-amber-500 bg-amber-50/70 ring-1 ring-amber-500" : "border-stone-200 bg-white hover:border-stone-300"
+            }">
+            <span class="font-semibold text-sm text-stone-900">${srv.name}</span>
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full ${active ? "bg-amber-500 text-stone-950" : "bg-stone-100 text-stone-700"}">${srv.price}</span>
+          </button>
+        `;
+      }).join("");
+    }
+
+    function selectService(id) {
+      selectedService = SERVICES.find(s => s.id === id) || SERVICES[0];
+      renderServices();
+    }
+
+    function generateTimeSlots() {
+      const [startH, startM] = scheduleConfig.start.split(":").map(Number);
+      const [endH, endM] = scheduleConfig.end.split(":").map(Number);
+      const interval = Number(scheduleConfig.interval) || 60;
+
+      let current = startH * 60 + startM;
+      const end = endH * 60 + endM;
+      const slots = [];
+
+      while (current <= end) {
+        const h = String(Math.floor(current / 60)).padStart(2, "0");
+        const m = String(current % 60).padStart(2, "0");
+        slots.push(`${h}:${m}`);
+        current += interval;
+      }
+      return slots;
+    }
+
+    function renderLoadingSlots() {
+      const grid = document.getElementById("slotsGrid");
+      grid.innerHTML = `<div class="col-span-3 text-center py-4 text-xs text-stone-400">Verificando horários disponíveis...</div>`;
+    }
+
+    async function onDateChange() {
+      selectedSlot = null;
+      renderLoadingSlots();
+      await loadAllData();
+    }
+
+    async function loadAllData() {
+      isLoading = true;
+      const statusEl = document.getElementById("syncStatus");
+      if (statusEl) statusEl.textContent = "Sincronizando...";
+
+      try {
+        const { data: cfg } = await db.from("configuracoes").select("*").eq("id", 1).single();
+        if (cfg) {
+          scheduleConfig = {
+            start: cfg.hora_inicio,
+            end: cfg.hora_fim,
+            interval: Number(cfg.intervalo) || 60
+          };
+          document.getElementById("cfgStart").value = scheduleConfig.start;
+          document.getElementById("cfgEnd").value = scheduleConfig.end;
+          document.getElementById("cfgInterval").value = String(scheduleConfig.interval);
+        }
+
+        const clientDate = document.getElementById("bookingDate").value;
+        const adminDate = document.getElementById("adminDate").value;
+        const datesToFetch = Array.from(new Set([clientDate, adminDate].filter(Boolean)));
+
+        const { data: rows, error } = await db
+          .from("agenda")
+          .select("*")
+          .in("data", datesToFetch);
+
+        if (error) throw error;
+        agendaRecords = rows || [];
+        if (statusEl) statusEl.textContent = "Atualizado";
+      } catch (err) {
+        if (statusEl) statusEl.textContent = "Erro de conexão";
+        showToast("Erro ao carregar agenda. Verifique sua internet.");
+      } finally {
+        isLoading = false;
+        renderSlots();
+        renderAdminSlots();
+      }
+    }
+
+    function subscribeRealtime() {
+      db.channel("agenda-realtime")
+        .on("postgres_changes", { event: "*", schema: "public", table: "agenda" }, () => {
+          loadAllData();
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "configuracoes" }, () => {
+          loadAllData();
+        })
+        .subscribe();
+    }
+
+    function getRecord(date, time) {
+      return agendaRecords.find(r => r.data === date && r.horario === time) || null;
+    }
+
+    function renderSlots() {
+      const date = document.getElementById("bookingDate").value;
+      const grid = document.getElementById("slotsGrid");
+      const slots = generateTimeSlots();
+
+      if (selectedSlot && getRecord(date, selectedSlot)) {
+        selectedSlot = null;
+      }
+
+      grid.innerHTML = slots.map(time => {
+        const record = getRecord(date, time);
+        if (record) {
+          const label = record.tipo === "bloqueio" ? `${time} • Fechado` : `${time} • Ocupado`;
+          return `
+            <button type="button" disabled aria-disabled="true"
+              class="py-2.5 px-1.5 rounded-xl border border-stone-200 bg-stone-100 text-stone-400 text-[11px] font-semibold line-through cursor-not-allowed select-none pointer-events-none">
+              ${label}
+            </button>
+          `;
+        }
+
+        const isSelected = selectedSlot === time;
+        return `
+          <button type="button" data-slot="${time}" onclick="selectSlot('${time}')"
+            class="slot-btn py-2.5 px-2 rounded-xl border text-xs font-bold transition ${
+              isSelected
+                ? "border-amber-500 bg-amber-500 text-stone-950"
+                : "border-stone-300 bg-white hover:border-amber-500 text-stone-800"
+            }">
+            ${time}
+          </button>
+        `;
+      }).join("");
+    }
+
+    function selectSlot(time) {
+      const date = document.getElementById("bookingDate").value;
+      if (isLoading || getRecord(date, time)) {
+        showToast("Este horário não está disponível.");
+        renderSlots();
+        return;
+      }
+      selectedSlot = time;
+      renderSlots();
+    }
+
+    async function confirmBooking() {
+      if (isSubmitting || isLoading) return;
+
+      const date = document.getElementById("bookingDate").value;
+      const chosenTime = selectedSlot;
+      const name = document.getElementById("clientName").value.trim();
+      const phone = document.getElementById("clientPhone").value.trim();
+
+      if (!date) return showToast("Escolha uma data.");
+      if (!chosenTime) return showToast("Selecione um horário disponível.");
+      if (!name) return showToast("Digite seu nome.");
+      if (!phone) return showToast("Digite seu WhatsApp.");
+
+      isSubmitting = true;
+      const btn = document.getElementById("btnConfirmBooking");
+      btn.disabled = true;
+      btn.textContent = "Confirmando horário...";
+
+      try {
+        const { error } = await db.from("agenda").insert([{
+          data: date,
+          horario: chosenTime,
+          tipo: "agendamento",
+          cliente: name,
+          telefone: phone,
+          servico: selectedService.name,
+          valor: selectedService.price
+        }]);
+
+        if (error) {
+          await loadAllData();
+          selectedSlot = null;
+          showToast("Esse horário acabou de ser ocupado ou fechado. Escolha outro.");
+          return;
+        }
+
+        const [y, m, d] = date.split("-");
+        const dateBr = `${d}/${m}/${y}`;
+        const msg = `Olá! Acabei de agendar no *Salão 5 Estrelas*:%0A%0A*Cliente:* ${encodeURIComponent(name)}%0A*Serviço:* ${encodeURIComponent(selectedService.name)} (${encodeURIComponent(selectedService.price)})%0A*Data:* ${dateBr}%0A*Horário:* ${chosenTime}`;
+
+        document.getElementById("clientName").value = "";
+        document.getElementById("clientPhone").value = "";
+        selectedSlot = null;
+
+        await loadAllData();
+        showToast("Agendamento confirmado! Abrindo WhatsApp...");
+        window.open(`https://wa.me/${SALON_WHATSAPP}?text=${msg}`, "_blank");
+      } catch (err) {
+        showToast("Erro ao salvar. Tente novamente.");
+      } finally {
+        isSubmitting = false;
+        btn.disabled = false;
+        btn.textContent = "Confirmar Agendamento";
+      }
+    }
+
+    function toggleAdminModal() {
+      if (!document.getElementById("adminView").classList.contains("hidden")) {
+        logoutAdmin();
+        return;
+      }
+      document.getElementById("passwordModal").classList.remove("hidden");
+      document.getElementById("adminPasswordInput").value = "";
+      document.getElementById("adminPasswordInput").focus();
+    }
+
+    function closePasswordModal() {
+      document.getElementById("passwordModal").classList.add("hidden");
+    }
+
+    function checkAdminPassword() {
+      const pass = document.getElementById("adminPasswordInput").value;
+      if (pass === ADMIN_PASSWORD) {
+        closePasswordModal();
+        document.getElementById("clientView").classList.add("hidden");
+        document.getElementById("adminView").classList.remove("hidden");
+        document.getElementById("btnToggleAdmin").textContent = "Ver Site Cliente";
+        loadAllData();
+      } else {
+        showToast("Senha incorreta.");
+      }
+    }
+
+    function logoutAdmin() {
+      document.getElementById("adminView").classList.add("hidden");
+      document.getElementById("clientView").classList.remove("hidden");
+      document.getElementById("btnToggleAdmin").textContent = "Área Profissional";
+      loadAllData();
+    }
+
+    async function saveScheduleConfig() {
+      const start = document.getElementById("cfgStart").value || "08:00";
+      const end = document.getElementById("cfgEnd").value || "19:00";
+      const interval = Number(document.getElementById("cfgInterval").value) || 60;
+
+      const { error } = await db
+        .from("configuracoes")
+        .upsert({ id: 1, hora_inicio: start, hora_fim: end, intervalo: interval });
+
+      if (error) {
+        showToast("Erro ao salvar grade.");
+        return;
+      }
+
+      showToast("Grade atualizada para todas as clientes!");
+      await loadAllData();
+    }
+
+    function renderAdminSlots() {
+      const date = document.getElementById("adminDate").value;
+      const grid = document.getElementById("adminSlotsGrid");
+      const list = document.getElementById("adminBookingsList");
+      const slots = generateTimeSlots();
+
+      grid.innerHTML = slots.map(time => {
+        const record = getRecord(date, time);
+        if (record && record.tipo === "agendamento") {
+          return `<div class="py-2 px-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold text-center">${time} (Agend.)</div>`;
+        }
+        if (record && record.tipo === "bloqueio") {
+          return `<button type="button" onclick="toggleBlockSlot('${date}', '${time}')" class="py-2 px-2 rounded-xl bg-red-100 border border-red-300 text-red-700 text-xs font-bold">✕ ${time}</button>`;
+        }
+        return `<button type="button" onclick="toggleBlockSlot('${date}', '${time}')" class="py-2 px-2 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-bold">✓ ${time}</button>`;
+      }).join("");
+
+      const dayBookings = agendaRecords
+        .filter(r => r.data === date && r.tipo === "agendamento")
+        .sort((a, b) => a.horario.localeCompare(b.horario));
+
+      if (dayBookings.length === 0) {
+        list.innerHTML = `<p class="text-xs text-stone-400">Nenhum agendamento para esta data.</p>`;
+      } else {
+        list.innerHTML = dayBookings.map(b => `
+          <div class="p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center justify-between">
+            <div>
+              <p class="font-bold text-stone-900">${b.horario} - ${b.cliente}</p>
+              <p class="text-xs text-stone-600">${b.servico} (${b.valor}) • ${b.telefone}</p>
+            </div>
+            <button type="button" onclick="cancelBooking(${b.id})" class="text-xs text-red-600 font-bold hover:underline">Cancelar</button>
+          </div>
+        `).join("");
+      }
+    }
+
+    async function toggleBlockSlot(date, time) {
+      const record = getRecord(date, time);
+
+      if (record && record.tipo === "agendamento") {
+        showToast("Esse horário já tem cliente agendada.");
+        return;
+      }
+
+      if (record && record.tipo === "bloqueio") {
+        const { error } = await db.from("agenda").delete().eq("id", record.id);
+        if (error) return showToast("Erro ao reabrir horário.");
+        showToast(`Horário ${time} reaberto!`);
+      } else {
+        const { error } = await db.from("agenda").insert([{
+          data: date,
+          horario: time,
+          tipo: "bloqueio"
+        }]);
+        if (error) return showToast("Esse horário acabou de ser ocupado.");
+        showToast(`Horário ${time} fechado!`);
+      }
+
+      await loadAllData();
+    }
+
+    async function cancelBooking(id) {
+      if (!confirm("Deseja cancelar este agendamento e liberar o horário?")) return;
+      const { error } = await db.from("agenda").delete().eq("id", id);
+      if (error) return showToast("Erro ao cancelar.");
+      showToast("Agendamento cancelado e horário liberado.");
+      await loadAllData();
+    }
+
+    init();
+  </script>
+</body>
+</html>
